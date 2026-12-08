@@ -151,9 +151,12 @@
   justify-content: center;
 }
 
+.game-details-dialog__actions--stacked {
+  flex-direction: column;
+}
+
 .game-details-dialog__cancel {
   flex: 1;
-  margin-right: .25rem;
   border-radius: 100px;
   border: 1px solid rgb(51 65 85); /* slate-700 */
   padding: 12.5px 30px;
@@ -174,6 +177,34 @@
 
 .game-details-dialog__cancel:active {
   background-color: rgb(15 23 42); /* slate-900 */
+  transition: all 0.25s;
+  -webkit-transition: all 0.25s;
+  box-shadow: none;
+  transform: scale(0.98);
+}
+
+.game-details-dialog__edit {
+  flex: 1;
+  border-radius: 100px;
+  border: 1px solid rgb(217 119 6); /* amber-600 */
+  background: transparent;
+  padding: 12.5px 30px;
+  font-size: 0.875rem;
+  font-weight: bold;
+  color: rgb(252 211 77); /* amber-300 */
+  cursor: pointer;
+  transition: all 0.5s;
+  -webkit-transition: all 0.5s;
+}
+
+.game-details-dialog__edit:hover {
+  background-color: rgb(217 119 6 / 0.15);
+  box-shadow: 0 0 20px rgba(217, 119, 6, 0.3);
+  transform: scale(1.1);
+}
+
+.game-details-dialog__edit:active {
+  background-color: rgb(217 119 6 / 0.25);
   transition: all 0.25s;
   -webkit-transition: all 0.25s;
   box-shadow: none;

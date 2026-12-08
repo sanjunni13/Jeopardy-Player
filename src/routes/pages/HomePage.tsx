@@ -47,7 +47,7 @@ export function HomePage() {
         </div>
       </BackgroundGradient>
       <BackgroundGradient
-      containerClassName="home-gradient-container"
+      containerClassName="home-gradient-container home-gradient-container--wide"
       className='leaderboard-home-card'>
         <div>
           <LeaderboardPage />
