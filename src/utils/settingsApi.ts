@@ -203,7 +203,13 @@ export async function editGame(
       if (iframeMatch) {
         const videoId = iframeMatch[1]
         const url = `https://www.youtube.com/watch?v=${videoId}`
-        const textPart = clueHtml.replace(/<iframe[^>]+>.*?<\/iframe>/is, '').trim()
+        let textPart = clueHtml
+        let previous: string
+        do {
+          previous = textPart
+          textPart = textPart.replace(/<iframe[^>]+>.*?<\/iframe>/gis, '')
+        } while (textPart !== previous)
+        textPart = textPart.trim()
         const plainText = textPart.replace(/^<p>(.*?)<\/p>$/s, '$1').trim()
         return { clue: plainText, media: { type: 'youtube', url } }
       }
