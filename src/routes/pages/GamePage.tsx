@@ -2,7 +2,8 @@ import { useCallback, useEffect, useRef, useState } from 'react'
 import { useNavigate, useParams, useRouterState } from '@tanstack/react-router'
 import { supabase } from '../../utils/supabase'
 import { normalizeGame } from '../../utils/gameNormalizer'
-import { createSession, endSession, updateSessionPhase, updateBuzzState, fetchSession, cleanupStaleSessions, updateSessionPlayers, updateFinalJeopardyState } from '../../utils/sessionApi'
+import { createSession, endSession, updateSessionPhase, updateBuzzState, updateSessionState, fetchSession, cleanupStaleSessions, updateSessionPlayers, updateFinalJeopardyState, updateGamblingState } from '../../utils/sessionApi'
+import { debounce } from '../../utils/debounce'
 import { createSessionChannel, subscribeToChannel, unsubscribeFromChannel, broadcastMessage, onChannelMessage, onPresenceChange } from '../../utils/sessionChannel'
 import { SessionQRCode } from '../../components/host/SessionQRCode'
 
@@ -123,9 +124,22 @@ export function GamePage() {
 
   // Session system state
   const [sessionId, setSessionId] = useState<string | null>(null)
+  // Mirror of `sessionId` for the auction/betting callbacks, which are memoised
+  // with empty deps and read their inputs off refs.
+  const sessionIdRef = useRef<string | null>(null)
+  useEffect(() => { sessionIdRef.current = sessionId }, [sessionId])
   const [hostUserId, setHostUserId] = useState<string | null>(null)
   const sessionChannelRef = useRef<RealtimeChannel | null>(null)
   const playerEntryNamesRef = useRef<string[]>([])
+
+  // Debounced buzz-state DB writer (300 ms) — coalesces rapid buzz events into
+  // a single PATCH so we don't exhaust browser HTTP connections during active play.
+  // The ref ensures a stable identity across renders without recreating the debounce timer.
+  const debouncedUpdateBuzzStateRef = useRef(
+    debounce((id: string, state: BuzzState) => {
+      updateBuzzState(id, state).catch(() => {})
+    }, 300)
+  )
 
   // Session realtime state (for host panels)
   const [sessionPlayers, setSessionPlayers] = useState<SessionPlayer[]>([])
@@ -204,7 +218,13 @@ export function GamePage() {
     setHasSettingsErrors(hasErrors)
   }
 
-
+  // Whether the buzzer (real-time multiplayer session) system is active.
+  // During player entry this follows the live toggle; once Play is pressed it
+  // freezes to the snapshot captured in the session. When off, the game is
+  // played on a single host screen with no phone-based interaction: the host
+  // marks answers, drives gambling solo, and enters Final Jeopardy wagers
+  // directly instead of collecting them from player devices.
+  const buzzerEnabled = session ? session.toggleConfig.buzzer.enabled : toggleConfig.buzzer.enabled
 
   // Load game from Supabase Storage on mount
   useEffect(() => {
@@ -364,9 +384,9 @@ export function GamePage() {
                     ...prev,
                     queue: [...prev.queue, { playerName: message.playerName, timestamp: message.timestamp }],
                   }
-                  // Persist to DB so reconnecting players see the current queue
-                  updateBuzzState(gameSessionRow.id, newState).catch(() => {})
-
+                  // Debounced persist to DB — coalesces rapid multi-player buzzes into
+                  // a single PATCH instead of one per buzz event.
+                  debouncedUpdateBuzzStateRef.current(gameSessionRow.id, newState)
                   return newState
                 })
                 break
@@ -512,11 +532,20 @@ export function GamePage() {
     }
   }, [sessionId])
 
-  // ─── Session phase sync: update session phase when game phase changes ────
+  // ─── Session phase sync + buzz state sync ────────────────────────────────
+  // Combined effect: updates session phase and buzz state together in a single
+  // PATCH wherever both change on the same phase transition (fix #3).
+  // setBuzzState calls here are intentional — they sync local state with the
+  // external Supabase session system as part of the same phase transition.
+  /* eslint-disable react-hooks/set-state-in-effect */
   useEffect(() => {
     if (!sessionId) return
 
     if (phase === 'final-jeopardy') {
+      // Final Jeopardy is not a gambling sub-phase, so clear any persisted
+      // auction/betting state left from the previous round.
+      updateGamblingState(sessionId, null).catch(() => {})
+
       // The wager range inputs, frozen for the whole phase. The
       // Lowest_Positive_Balance is computed once here, from the balances held at
       // the instant the wager phase begins, and persisted next to the configured
@@ -595,8 +624,46 @@ export function GamePage() {
         }))
         updateSessionPlayers(sessionId, sessionPlayersWithScores).catch(() => {})
       }
-    } else if (phase === 'clue' || phase === 'board' || phase === 'category-reveal' || phase === 'daily-double' || phase === 'daily-double-wager' || phase === 'wager-entry' || phase === 'round-transition' || phase === 'category-auction' || phase === 'betting') {
+    } else if (phase === 'clue' && activeClue && !isDailyDouble) {
+      // Enter clue screen: buzzers start LOCKED, queue cleared.
+      // Batch phase + buzz_state into a single PATCH.
+      const newBuzzState: BuzzState = {
+        clueActive: true,
+        queue: [],
+        lockedOut: [],
+        systemLocked: true,
+      }
+      setBuzzState(newBuzzState)
+      updateSessionState(sessionId, 'buzzer', newBuzzState).catch(() => {})
+      if (sessionChannelRef.current) {
+        broadcastMessage(sessionChannelRef.current, { type: 'buzz_state_sync', buzzState: newBuzzState }).catch(() => {})
+      }
+    } else if (phase === 'board' || phase === 'category-reveal') {
+      // Return to board: deactivate clue, reset buzz state to idle.
+      // Batch phase + buzz_state into a single PATCH (fix #3).
+      const newBuzzState: BuzzState = {
+        clueActive: false,
+        queue: [],
+        lockedOut: [],
+        systemLocked: false,
+      }
+      setBuzzState(newBuzzState)
+      updateSessionState(sessionId, 'buzzer', newBuzzState).catch(() => {})
+      // Normal play has resumed (e.g. after the Betting_Phase settles into
+      // 'category-reveal'), so clear any persisted gambling sub-phase — a device
+      // recovering from the DB then leaves the auction/betting panel.
+      updateGamblingState(sessionId, null).catch(() => {})
+      if (sessionChannelRef.current) {
+        broadcastMessage(sessionChannelRef.current, { type: 'buzz_state_sync', buzzState: newBuzzState }).catch(() => {})
+      }
+    } else if (phase === 'daily-double' || phase === 'daily-double-wager' || phase === 'wager-entry' || phase === 'round-transition' || phase === 'category-auction' || phase === 'betting') {
       updateSessionPhase(sessionId, 'buzzer').catch(() => {})
+      // Clear the persisted gambling sub-phase whenever normal play resumes, but
+      // NOT on entry to 'category-auction' / 'betting' themselves — those phases
+      // persist their own gambling_state via startAuctionForCategory / startBetting.
+      if (phase !== 'category-auction' && phase !== 'betting') {
+        updateGamblingState(sessionId, null).catch(() => {})
+      }
       if (sessionChannelRef.current) {
         broadcastMessage(sessionChannelRef.current, { type: 'phase_change', phase: 'buzzer' }).catch(() => {})
       }
@@ -611,7 +678,8 @@ export function GamePage() {
       }
     }
   // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [sessionId, phase])
+  }, [sessionId, phase, activeClue, isDailyDouble])
+  /* eslint-enable react-hooks/set-state-in-effect */
 
   // ─── FJ state polling: periodically fetch latest FJ state during Final Jeopardy ──
   useEffect(() => {
@@ -625,43 +693,6 @@ export function GamePage() {
     }, 3000)
     return () => clearInterval(interval)
   }, [sessionId, phase])
-
-  // ─── Activate/deactivate clue for buzzer system ──────────────────────────
-  // This effect synchronizes local buzz state with the external Supabase system
-  // when the game phase changes.
-  /* eslint-disable react-hooks/set-state-in-effect */
-  useEffect(() => {
-    if (!sessionId) return
-
-    if (phase === 'clue' && activeClue && !isDailyDouble) {
-      // Enter clue screen: buzzers start LOCKED, queue cleared
-      const newBuzzState: BuzzState = {
-        clueActive: true,
-        queue: [],
-        lockedOut: [],
-        systemLocked: true,
-      }
-      setBuzzState(newBuzzState)
-      updateBuzzState(sessionId, newBuzzState).catch(() => {})
-      if (sessionChannelRef.current) {
-        broadcastMessage(sessionChannelRef.current, { type: 'buzz_state_sync', buzzState: newBuzzState }).catch(() => {})
-      }
-    } else if (phase === 'board' || phase === 'category-reveal') {
-      // Deactivate — always reset to clean idle state
-      const newBuzzState: BuzzState = {
-        clueActive: false,
-        queue: [],
-        lockedOut: [],
-        systemLocked: false,
-      }
-      setBuzzState(newBuzzState)
-      updateBuzzState(sessionId, newBuzzState).catch(() => {})
-      if (sessionChannelRef.current) {
-        broadcastMessage(sessionChannelRef.current, { type: 'buzz_state_sync', buzzState: newBuzzState }).catch(() => {})
-      }
-    }
-  }, [sessionId, phase, activeClue, isDailyDouble])
-  /* eslint-enable react-hooks/set-state-in-effect */
 
   // ─── Host panel handlers ─────────────────────────────────────────────────
 
@@ -729,7 +760,7 @@ export function GamePage() {
 
   // ─── Timer-expiry buzzer locking (Task 9.6) ──────────────────────────────
   const handleTimerExpire = useCallback(() => {
-    new Audio('/sounds/times-up.mp3').play().catch(() => {})
+    new Audio(`${import.meta.env.BASE_URL}sounds/times-up.mp3`).play().catch(() => {})
     handleBuzzerLock()
     setIsTimesUp(true)
   }, [handleBuzzerLock])
@@ -1300,8 +1331,11 @@ export function GamePage() {
 
   // Derived multiplayer check — reads ref; required for conditional rendering and effect guards.
   // The ref read is safe: sessionChannelRef is set once during session creation and never mutates during gameplay.
+  // The buzzer toggle gates the whole multiplayer session system: when the host has the Buzzer
+  // option off, the game runs single-screen (solo gambling, host-driven Final Jeopardy) even though
+  // a session row may exist, so `isMultiplayer` must read false in that case.
   /* eslint-disable react-hooks/refs */
-  const isMultiplayer = sessionId !== null && sessionChannelRef.current !== null
+  const isMultiplayer = buzzerEnabled && sessionId !== null && sessionChannelRef.current !== null
 
   /**
    * Start auctioning a specific category in multiplayer mode.
@@ -1334,6 +1368,17 @@ export function GamePage() {
     const budgets = currentBudgetState
       ? budgetViews(currentBudgetState, currentSession.players)
       : undefined
+
+    // Persist the auction sub-phase before broadcasting (persist-then-broadcast,
+    // mirroring the Final Jeopardy path), so a device that misses the ephemeral
+    // broadcast — or refreshes — recovers this same category from the DB instead
+    // of being stranded on the locked buzzer.
+    if (sessionIdRef.current) {
+      updateGamblingState(sessionIdRef.current, {
+        phase: 'auction',
+        auction: { category: category.category, categoryIndex: catIndex, roundName, timerDuration, playerBalances, budgets },
+      }).catch(() => {})
+    }
 
     // Broadcast auction_start to player devices
     broadcastMessage(sessionChannelRef.current, {
@@ -1632,6 +1677,16 @@ export function GamePage() {
       ? budgetViews(currentBudgetState, currentSession.players)
       : undefined
 
+    // Persist the betting sub-phase before broadcasting, so a device that misses
+    // the ephemeral broadcast — or refreshes — recovers the betting panel from
+    // the DB instead of being stranded on the locked buzzer.
+    if (sessionIdRef.current) {
+      updateGamblingState(sessionIdRef.current, {
+        phase: 'betting',
+        betting: { availableBets, timerDuration, playerBalances, budgets },
+      }).catch(() => {})
+    }
+
     // Broadcast betting_start to player devices
     broadcastMessage(sessionChannelRef.current, {
       type: 'betting_start',
@@ -1701,6 +1756,14 @@ export function GamePage() {
       gamblingLedger: updatedLedger,
       activeSideBets,
     } : prev)
+
+    // The Betting_Phase has ended and normal play resumes, so clear the
+    // persisted gambling sub-phase. A device that misses `betting_complete` then
+    // recovers to the board on its next reconcile instead of staying on the
+    // betting panel.
+    if (sessionIdRef.current) {
+      updateGamblingState(sessionIdRef.current, null).catch(() => {})
+    }
 
     // Broadcast betting_complete
     if (sessionChannelRef.current) {
@@ -1830,7 +1893,7 @@ export function GamePage() {
             }}
           />
         </div>
-        {sessionId && (
+        {buzzerEnabled && sessionId && (
           <div style={{ flex: '0 0 auto', paddingTop: '2rem' }}>
             <BackgroundGradient>
               <div style={{ maxWidth: '18rem', padding: '2rem', display: 'flex', flexDirection: 'column', alignItems: 'center', gap: '1rem', borderRadius: '1.5rem', border: '1px solid rgb(30 41 59)', background: 'rgb(15 23 42 / 0.95)', boxShadow: '0 25px 50px -12px rgb(15 23 42 / 0.3)' }}>
@@ -1898,7 +1961,7 @@ export function GamePage() {
     <div style={{ position: 'fixed', inset: 0, zIndex: 50, background: 'black' }}>
       {gameContent}
       {/* Buzzer host panel — top right on clue page, hidden when answer revealed or daily double */}
-      {sessionId && phase === 'clue' && !clueAnswerRevealed && !isDailyDouble && (
+      {buzzerEnabled && sessionId && phase === 'clue' && !clueAnswerRevealed && !isDailyDouble && (
         <div style={{ position: 'fixed', top: 8, right: 8, zIndex: 60, maxWidth: 280 }}>
           <BuzzerHostPanel
             buzzState={buzzState}
@@ -1909,7 +1972,7 @@ export function GamePage() {
           />
         </div>
       )}
-      {sessionId && phase === 'final-jeopardy' && (
+      {buzzerEnabled && sessionId && phase === 'final-jeopardy' && (
         <div style={{ position: 'fixed', top: 8, right: 8, zIndex: 60, maxWidth: 400, maxHeight: 'calc(100vh - 80px)', overflowY: 'auto' }}>
           <FinalJeopardyHostPanel
             players={sessionPlayers}
@@ -1920,7 +1983,7 @@ export function GamePage() {
         </div>
       )}
       {/* QR Code popup overlay */}
-      {qrPopupOpen && sessionId && (
+      {qrPopupOpen && buzzerEnabled && sessionId && (
         <div
           style={{ position: 'fixed', inset: 0, zIndex: 100, display: 'flex', alignItems: 'center', justifyContent: 'center', background: 'rgba(0,0,0,0.7)' }}
           onClick={() => setQrPopupOpen(false)}
@@ -2101,7 +2164,7 @@ export function GamePage() {
 
       const actionButtons = (
         <div style={{ display: 'flex', gap: '0.5rem', alignItems: 'center', flexShrink: 0, paddingRight: '0.5rem' }}>
-          {sessionId && (
+          {buzzerEnabled && sessionId && (
             <button
               type="button"
               onClick={() => setQrPopupOpen(true)}
@@ -2149,7 +2212,7 @@ export function GamePage() {
           {/* For competitive mode, show buttons as fixed overlay since they're not in the scoreboard */}
           {!session!.toggleConfig.coop.enabled && (
             <div style={{ position: 'fixed', bottom: '1rem', right: '1rem', zIndex: 45, display: 'flex', gap: '0.5rem', alignItems: 'center' }}>
-              {sessionId && (
+              {buzzerEnabled && sessionId && (
                 <button type="button" onClick={() => setQrPopupOpen(true)} className="rounded-full bg-[#6A1B9A] px-4 py-2 text-sm font-semibold text-white shadow-lg transition hover:bg-[#7B1FA2] hover:shadow-xl">Buzzer Code</button>
               )}
               {showCheatSheet && (
@@ -2286,7 +2349,7 @@ export function GamePage() {
       return (
         <>
           <RoundTransition label={label} onContinue={handleContinueRound} />
-          {isFinalJeopardyNext && sessionId && (
+          {isFinalJeopardyNext && buzzerEnabled && sessionId && (
             <div style={{ position: 'fixed', bottom: '18%', left: '50%', transform: 'translateX(-50%)', zIndex: 60, display: 'flex', flexDirection: 'column', alignItems: 'center', gap: 12, padding: '1.5rem', borderRadius: '1rem', background: 'rgba(15, 23, 42, 0.95)', border: '1px solid rgb(51 65 85)', maxWidth: '22rem'}}>
               <p style={{ color: '#f1f5f9', fontSize: '0.875rem', textAlign: 'center', margin: 0, lineHeight: 1.5 }}>
                 <strong>Last chance to join!</strong> Scan this QR code to submit your Final Jeopardy answer on your phone.
@@ -2314,9 +2377,11 @@ export function GamePage() {
           onComplete={handleFJComplete}
           onClueRevealed={handleFJClueRevealed}
           wagers={finalJeopardyState.wagers}
-          allWagersSubmitted={isCoopActive ? true : finalJeopardyState.wagers.length >= session!.players.length}
-          allAnswersSubmitted={isCoopActive ? true : finalJeopardyState.submissions.length >= session!.players.length}
+          allWagersSubmitted={isCoopActive ? true : buzzerEnabled ? finalJeopardyState.wagers.length >= session!.players.length : true}
+          allAnswersSubmitted={isCoopActive ? true : buzzerEnabled ? finalJeopardyState.submissions.length >= session!.players.length : true}
           coopMode={isCoopActive}
+          allowHostWagers={!isCoopActive && !buzzerEnabled}
+          wagerFloor={session!.toggleConfig.wagering.wagerFloor}
           teamPool={isCoopActive ? session!.teamPool : undefined}
           onCoopWagerSubmit={isCoopActive ? (wager: number) => {
             coopFjWagerRef.current = wager
