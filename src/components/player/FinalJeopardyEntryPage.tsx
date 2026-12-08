@@ -81,7 +81,7 @@ export function FinalJeopardyEntryPage({
   );
 
   // Check on mount if wager was already submitted (reconnect case)
-  const [coopDetected, setCoopDetected] = useState(coopMode);
+  const [coopDetectedFromDb, setCoopDetectedFromDb] = useState(false);
 
   useEffect(() => {
     let cancelled = false;
@@ -89,7 +89,7 @@ export function FinalJeopardyEntryPage({
       if (cancelled || !session) return;
       // Check if co-op mode is flagged in the FJ state (stored in DB by host)
       if ((session.final_jeopardy_state as { coopMode?: boolean }).coopMode) {
-        setCoopDetected(true);
+        setCoopDetectedFromDb(true);
       }
       const config = session.final_jeopardy_state.wagerConfig;
       if (config) setPersistedConfig(config);
@@ -190,7 +190,7 @@ export function FinalJeopardyEntryPage({
 
   // ─── Co-op mode: skip wager/answer entry entirely ─────────────────────────
 
-  const isCoopMode = coopDetected || coopMode || (teamPool != null && targetScore != null);
+  const isCoopMode = coopMode || coopDetectedFromDb || (teamPool != null && targetScore != null);
 
   if (isCoopMode) {
     return (
