@@ -127,8 +127,8 @@ When co-op mode is active, leaderboard submission is **skipped entirely** (`upda
 
 ## Related UI Components
 
-- `src/routes/pages/LeaderboardPage.tsx` — Full-page leaderboard view
-- `src/components/leaderboard/LeaderboardTable.tsx` — Sortable table with all stats
+- `src/routes/pages/LeaderboardPage.tsx` — Full-page leaderboard view; also embedded in the home page card
+- `src/components/leaderboard/LeaderboardTable.tsx` — Sortable table with all stats; uses `width: max-content` on the table itself so long player names never overflow the card, with the `.leaderboard-content` wrapper handling horizontal scroll
 - `src/components/leaderboard/SortableColumnHeader.tsx` — Clickable column headers with sort indicators
 
 ## UX Interactions
