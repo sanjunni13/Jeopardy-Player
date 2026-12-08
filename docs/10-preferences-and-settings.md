@@ -136,7 +136,7 @@ The Settings page has three sections:
 - Current player name display
 - Change player name (with validation)
 - **Your Games list**: shows all games the user has published or uploaded
-  - **Edit** button: opens a confirmation modal warning that the original game and all its data (play history, ratings, favorites) will be permanently deleted, then creates a draft copy in the builder and navigates there
+  - **Edit** button: opens a confirmation modal warning that the original game and all its data (play history, ratings, favorites) will be permanently deleted, then creates a draft copy in the builder and navigates there. The same edit flow is also accessible directly from the **Game Library** (see [05-game-library.md](05-game-library.md)).
   - **Delete** button: permanently deletes the game
 
 ### Support Section

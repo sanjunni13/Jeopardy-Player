@@ -93,15 +93,6 @@ export function EditGameDialog({
 
         <div className="edit-game-dialog__actions">
           <button
-            ref={cancelRef}
-            type="button"
-            onClick={onCancel}
-            disabled={isLoading}
-            className="edit-game-dialog__cancel"
-          >
-            Cancel
-          </button>
-          <button
             ref={confirmRef}
             type="button"
             onClick={onConfirm}
@@ -109,6 +100,15 @@ export function EditGameDialog({
             className="edit-game-dialog__confirm"
           >
             {isLoading ? 'Preparing…' : 'Edit Game'}
+          </button>
+          <button
+            ref={cancelRef}
+            type="button"
+            onClick={onCancel}
+            disabled={isLoading}
+            className="edit-game-dialog__cancel"
+          >
+            Cancel
           </button>
         </div>
       </div>

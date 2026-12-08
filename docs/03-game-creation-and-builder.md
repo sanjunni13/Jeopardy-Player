@@ -117,20 +117,34 @@ The builder supports attaching media to individual clues:
 
 ## Editing a Published Game
 
-Users can re-edit any game they have published (via upload, builder, or AI generation) from the **Your Games** list in the Settings page.
+Users can re-edit any game they have published (via upload, builder, or AI generation) from:
+- The **Your Games** list in the **Settings** page
+- The **Game Library** — by clicking a game they own and choosing **Edit Game** in the details dialog
 
 ### Flow
-1. User clicks **Edit** next to a game in Your Games.
+1. User triggers the edit action (Settings "Edit" button or Library details dialog "Edit Game" button).
 2. A modal appears showing the game name and an amber warning: editing permanently deletes the original game and all its data (play history, ratings, favorites).
 3. If the user confirms:
    - `editGame(gameId, gameName, authUuid)` in `settingsApi.ts` runs:
      1. Downloads the published game JSON from Storage (`{authUuid}/{gameName}.json`).
-     2. Converts the `NormalizedGame` to a `BuilderDraft`.
+     2. Converts the `NormalizedGame` to a `BuilderDraft`, **reversing any media HTML** back into structured `media` objects (image, audio, YouTube) so the builder can display them correctly.
      3. Calls `createDraft()` to persist the draft (Storage + `drafts` table).
      4. Deletes the original `games` row — `ON DELETE CASCADE` on `game_ratings` and `game_favorites` automatically removes all ratings and favorites.
      5. Removes the original storage file (best-effort).
-   - On success, the game is removed from the Your Games list and the user is navigated to `/home/create/builder/$draftId`.
+   - On success, the game is removed from the list and the user is navigated to `/home/create/builder/$draftId`.
 4. The user edits the draft and republishes via the builder's Publish button.
+
+### Media Handling in editGame
+
+When a game clue contains an image, audio, or YouTube embed, the published `NormalizedGame` stores the clue text as an HTML string (e.g. `<img src="…" />`) with `html: true`. The `editGame` function parses this HTML back into the builder's `MediaData` structure:
+
+| HTML pattern | Restored as |
+|---|---|
+| `<img src="url" …>` | `{ type: 'image', url, fileName }` |
+| `<audio controls src="url">…</audio>` | `{ type: 'audio', url, fileName }` |
+| `<iframe src="https://www.youtube.com/embed/VIDEO_ID" …>` | `{ type: 'youtube', url }` |
+
+The extracted caption text (from `<p>…</p>` wrappers) becomes the clue text field. This ensures that re-publishing the edited draft produces correct HTML clues rather than double-escaping or stripping the media.
 
 ### Data Deleted by editGame
 

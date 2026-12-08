@@ -156,9 +156,90 @@ export async function editGame(
       (name) => name in normalizedGame.rounds,
     );
 
+    /**
+     * When a clue was published with an image, audio, or YouTube embed, the
+     * NormalizedGame stores the clue text as an HTML string (e.g.
+     * `<img src="…" /><p>caption</p>`) with `html: true`. We need to reverse
+     * that transformation so the builder can display the clue properly and the
+     * media object is reconstructed — otherwise re-publishing would embed the
+     * raw HTML string as plain text.
+     *
+     * Parsing rules (mirrors buildClueHtml in builderConversion.ts):
+     *   - <img src="…" … />              → media: { type: 'image', url, fileName }
+     *   - <audio controls src="…"></audio> → media: { type: 'audio', url, fileName }
+     *   - <iframe src="https://www.youtube.com/embed/VIDEO_ID" …> → media: { type: 'youtube', url }
+     *   - Remaining <p>text</p> wrappers  → clue text (plain)
+     */
+    function extractMediaFromHtml(clueHtml: string): {
+      clue: string
+      media?: { type: 'image'; url: string; fileName: string } | { type: 'audio'; url: string; fileName: string } | { type: 'youtube'; url: string }
+    } {
+      if (!clueHtml || !clueHtml.trim().startsWith('<')) {
+        return { clue: clueHtml }
+      }
+
+      // Image
+      const imgMatch = clueHtml.match(/<img\s+src="([^"]+)"[^>]*\/?>/i)
+      if (imgMatch) {
+        const url = imgMatch[1]
+        const fileName = url.split('/').pop()?.split('?')[0] ?? 'image'
+        const textPart = clueHtml.replace(/<img\s+src="[^"]*"[^>]*\/?>/i, '').trim()
+        const plainText = textPart.replace(/^<p>(.*?)<\/p>$/s, '$1').trim()
+        return { clue: plainText, media: { type: 'image', url, fileName } }
+      }
+
+      // Audio
+      const audioMatch = clueHtml.match(/<audio[^>]+src="([^"]+)"[^>]*>.*?<\/audio>/is)
+      if (audioMatch) {
+        const url = audioMatch[1]
+        const fileName = url.split('/').pop()?.split('?')[0] ?? 'audio.mp3'
+        const textPart = clueHtml.replace(/<audio[^>]+src="[^"]*"[^>]*>.*?<\/audio>/is, '').trim()
+        const plainText = textPart.replace(/^<p>(.*?)<\/p>$/s, '$1').trim()
+        return { clue: plainText, media: { type: 'audio', url, fileName } }
+      }
+
+      // YouTube embed
+      const iframeMatch = clueHtml.match(/<iframe\s+src="https:\/\/www\.youtube\.com\/embed\/([\w-]+)"[^>]*>/i)
+      if (iframeMatch) {
+        const videoId = iframeMatch[1]
+        const url = `https://www.youtube.com/watch?v=${videoId}`
+        const textPart = clueHtml.replace(/<iframe[^>]+>.*?<\/iframe>/is, '').trim()
+        const plainText = textPart.replace(/^<p>(.*?)<\/p>$/s, '$1').trim()
+        return { clue: plainText, media: { type: 'youtube', url } }
+      }
+
+      // HTML but no recognised media pattern — return as-is so the builder
+      // shows the raw text rather than silently losing content
+      return { clue: clueHtml }
+    }
+
     const draftRounds: BuilderDraft['rounds'] = {} as BuilderDraft['rounds'];
     for (const roundName of orderedRoundNames) {
-      draftRounds[roundName] = normalizedGame.rounds[roundName];
+      draftRounds[roundName] = normalizedGame.rounds[roundName].map(cat => ({
+        ...cat,
+        clues: cat.clues.map(clue => {
+          if (!clue.html) return clue
+          const { clue: plainText, media } = extractMediaFromHtml(clue.clue)
+          return {
+            ...clue,
+            clue: plainText,
+            html: false,
+            ...(media ? { media } : {}),
+          }
+        }),
+      }));
+    }
+
+    const finalClue = normalizedGame.final
+    let draftFinal = finalClue
+    if (finalClue.html) {
+      const { clue: plainText, media } = extractMediaFromHtml(finalClue.clue)
+      draftFinal = {
+        ...finalClue,
+        clue: plainText,
+        html: false,
+        ...(media ? { media } : {}),
+      }
     }
 
     const draft: BuilderDraft = {
@@ -168,7 +249,7 @@ export async function editGame(
         ? (normalizedGame.rounds[orderedRoundNames[0]]?.length ?? 1)
         : 1,
       rounds: draftRounds,
-      final: normalizedGame.final,
+      final: draftFinal,
     };
 
     // ── 3. Create new draft ──────────────────────────────────────────────────

@@ -9,14 +9,15 @@ The Game Library is the central hub where users browse, search, filter, and mana
 ```
 GameLibraryPage.tsx
     │
-    ├── Fetches game records from `games` table
+    ├── Fetches game records from `games` table (paginated, 30 per page)
     ├── Fetches rating summaries via fetchGameRatings()
     ├── Fetches favorites via fetchFavorites()
     │
-    ├── Fuse.js fuzzy search (client-side)
+    ├── Server-side ilike search
+    ├── Infinite scroll via IntersectionObserver
     ├── Sorting via gameSorting.ts
     │
-    ├── GameDetailsDialog.tsx (modal with full game info)
+    ├── GameDetailsDialog.tsx (modal with full game info + edit button for owners)
     └── RandomGamePicker (useRandomGamePicker hook)
 ```
 
@@ -47,36 +48,35 @@ interface GameRecordWithRating extends GameRecord {
 
 | File | Responsibility |
 |------|---------------|
-| `src/routes/pages/GameLibraryPage.tsx` | Main library page with search, sort, filter |
-| `src/components/GameDetailsDialog.tsx` | Modal showing full game details |
+| `src/routes/pages/GameLibraryPage.tsx` | Main library page with search, sort, filter, edit flow |
+| `src/components/GameDetailsDialog.tsx` | Modal showing full game details; includes Edit button for the game's creator |
 | `src/components/GameDetailsDialog.css` | Dialog styling |
+| `src/components/EditGameDialog.tsx` | Confirmation dialog for the edit-game flow (warns about data loss) |
 | `src/utils/gameSorting.ts` | Sorting logic for game lists |
 | `src/utils/gameNameUtils.ts` | Game name formatting and display utilities |
 | `src/utils/gameApi.ts` | `saveGame()`, `updateGameStats()`, `incrementTimesPlayed()` |
+| `src/utils/settingsApi.ts` | `editGame()` — converts a published game into a draft for re-editing |
 | `src/hooks/useRandomGamePicker.ts` | Random game selection logic |
 
 ## Search
 
-The library uses **Fuse.js** for client-side fuzzy search. Games are indexed and searched as they're fetched — no server-side search endpoint needed.
+The library uses **server-side `ilike` search** via Supabase. As the user types, a debounced query fetches matching games directly from the database — no client-side filtering needed for the name search.
 
-**Searchable fields**: Game name, creator name, and potentially source field.
+**Searchable fields**: Game name (via `ilike` pattern match).
 
 **Behavior**:
-- Instant results as the user types
-- Fuzzy matching tolerates typos
-- Results are ranked by relevance score
+- Results debounce 300 ms after the last keystroke
+- Results reset to page 0 on each new search term
+- An ×-clear button appears when the input has text
 
 ## Sorting (`gameSorting.ts`)
 
-Available sort options (inferred from the utility):
-- Name (alphabetical A-Z / Z-A)
-- Times played (most/least)
-- Rating (highest/lowest)
-- Total rounds
-- Date created (newest/oldest)
-- High score
+Available sort options:
+- Default (newest first)
+- Highest Rated
+- Most Played
 
-Sorting is performed client-side on the full game list.
+Sorting is performed client-side on the currently loaded page of games.
 
 ## Game Statistics
 
@@ -115,17 +115,36 @@ A modal that displays comprehensive information about a game:
 
 The `useRandomGamePicker` hook provides a "surprise me" feature that selects a random game from the user's library. Useful for when users can't decide what to play.
 
+## Editing a Published Game (from the Library)
+
+Authenticated users can edit their own published games directly from the Game Library, without going through the Settings page.
+
+### Trigger
+When the authenticated user clicks a game card they own, the **Game Details** dialog shows an **Edit Game** button alongside the Play/Cancel buttons.
+
+### Flow
+1. User clicks **Edit Game** in the details dialog.
+2. The details dialog closes and the **Edit Published Game** confirmation modal appears, warning that all associated data (play history, ratings, favorites) will be permanently deleted.
+3. On confirm:
+   - `editGame(gameId, gameName, authUuid)` from `settingsApi.ts` runs the full edit conversion (download → draft → delete original).
+   - The game is removed from the library grid immediately (optimistic update).
+   - The user is navigated to `/home/create/builder/$draftId`.
+4. On error, a toast shows the reason and the library is left unchanged.
+
+### Ownership Detection
+The **Edit Game** button is only shown when `game.created_by === profile.playerId` — i.e., the integer player ID on the game row matches the authenticated user's player profile ID.
+
 ## Dependencies
 
 | Package | Usage |
 |---------|-------|
-| `fuse.js` | Client-side fuzzy search |
 | `@supabase/supabase-js` | Database queries for games table |
 
 ## Related UI Components
 
 - `src/routes/pages/GameLibraryPage.tsx` — Main page: grid/list view, search bar, sort controls
-- `src/components/GameDetailsDialog.tsx` — Full game info modal
+- `src/components/GameDetailsDialog.tsx` — Full game info modal; shows Edit button for game owners
+- `src/components/EditGameDialog.tsx` — Confirmation dialog for the edit-game flow
 - `src/components/AverageRatingBadge.tsx` — Star rating display on game cards
 - `src/components/FavoriteToggle.tsx` — Heart icon to favorite/unfavorite
 - `src/components/StarRating.tsx` — Interactive star rating input
@@ -135,11 +154,11 @@ The `useRandomGamePicker` hook provides a "surprise me" feature that selects a r
 ## UX Interactions
 
 - **Browse**: Games displayed in a responsive grid with cards showing name, rating, rounds, times played
-- **Search**: Instant fuzzy search via input field at the top of the library
-- **Sort**: Dropdown or toggle controls for sort field and direction
+- **Search**: Debounced server-side search via input field at the top of the library
+- **Sort**: Dropdown selector for sort field (Default, Highest Rated, Most Played)
 - **Details**: Clicking a game card opens the details dialog
 - **Favorite**: Heart toggle on each card for quick add/remove from favorites
 - **Rate**: Star rating accessible from the details dialog or post-game prompt
 - **Random Pick**: Button to randomly select a game from the library
-- **Delete**: Available in details dialog for games the user owns (with confirmation)
+- **Edit**: "Edit Game" button in the details dialog (visible only to the game's creator); opens the edit-game confirmation flow
 - **Play**: "Play" button in details dialog navigates to game page
