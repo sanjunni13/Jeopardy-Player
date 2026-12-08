@@ -15,10 +15,15 @@ interface GameDetailsDialogProps {
   isFavorited?: boolean
   onToggleFavorite?: () => void
   showFavorite?: boolean
+  /** Called when the authenticated owner wants to edit this game */
+  onEdit?: (game: GameRecord) => void
+  /** Whether to show the Edit button (true only for the game's creator) */
+  showEdit?: boolean
 }
 
-export function GameDetailsDialog({ isOpen, game, onPlay, onClose, averageRating, ratingCount, isFavorited, onToggleFavorite, showFavorite }: GameDetailsDialogProps) {
+export function GameDetailsDialog({ isOpen, game, onPlay, onClose, averageRating, ratingCount, isFavorited, onToggleFavorite, showFavorite, onEdit, showEdit }: GameDetailsDialogProps) {
   const closeRef = useRef<HTMLButtonElement>(null)
+  const editRef = useRef<HTMLButtonElement>(null)
   const playRef = useRef<HTMLButtonElement>(null)
   const dialogRef = useRef<HTMLDivElement>(null)
 
@@ -29,11 +34,11 @@ export function GameDetailsDialog({ isOpen, game, onPlay, onClose, averageRating
     }
   }, [isOpen])
 
-  // Focus trap: Tab cycles between close and play buttons
+  // Focus trap: Tab cycles between close, edit (if shown), and play buttons
   const handleKeyDown = useCallback((e: React.KeyboardEvent) => {
     if (e.key !== 'Tab') return
 
-    const focusableElements = [closeRef.current, playRef.current].filter(Boolean) as HTMLElement[]
+    const focusableElements = [closeRef.current, showEdit ? editRef.current : null, playRef.current].filter(Boolean) as HTMLElement[]
     if (focusableElements.length === 0) return
 
     const firstElement = focusableElements[0]
@@ -50,7 +55,7 @@ export function GameDetailsDialog({ isOpen, game, onPlay, onClose, averageRating
         firstElement.focus()
       }
     }
-  }, [])
+  }, [showEdit])
 
   // Deduplicate winners list and count occurrences
   const winnerCounts = (game?.winners ?? []).reduce<Record<string, number>>((acc, name) => {
@@ -148,15 +153,7 @@ export function GameDetailsDialog({ isOpen, game, onPlay, onClose, averageRating
 
           <p className="game-details-dialog__prompt">Would you like to play this game?</p>
 
-          <div className="game-details-dialog__actions">
-            <button
-              ref={closeRef}
-              type="button"
-              onClick={onClose}
-              className="game-details-dialog__cancel"
-            >
-              Cancel
-            </button>
+          <div className={`game-details-dialog__actions${showEdit ? ' game-details-dialog__actions--stacked' : ''}`}>
             <button
               ref={playRef}
               type="button"
@@ -164,6 +161,24 @@ export function GameDetailsDialog({ isOpen, game, onPlay, onClose, averageRating
               className="game-details-dialog__play"
             >
               Play Game
+            </button>
+            {showEdit && onEdit && game && (
+              <button
+                ref={editRef}
+                type="button"
+                onClick={() => onEdit(game)}
+                className="game-details-dialog__edit"
+              >
+                Edit Game
+              </button>
+            )}
+            <button
+              ref={closeRef}
+              type="button"
+              onClick={onClose}
+              className="game-details-dialog__cancel"
+            >
+              Cancel
             </button>
           </div>
         </div>
