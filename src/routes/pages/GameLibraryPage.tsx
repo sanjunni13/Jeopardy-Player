@@ -2,14 +2,17 @@ import { useEffect, useState, useCallback, useMemo, useRef } from 'react'
 import { useNavigate, Link, useRouterState } from '@tanstack/react-router'
 import { toast } from 'react-toastify'
 import { supabase } from '../../utils/supabase'
+import { editGame } from '../../utils/settingsApi'
 import { GameCard } from '../../components/game/GameCard'
 import { GameDetailsDialog } from '../../components/GameDetailsDialog'
+import { EditGameDialog } from '../../components/EditGameDialog'
 import { BackButton } from '../../components/BackButton'
 import { BackgroundGradient } from '../../components/ui/background-gradient'
 import { FAQCard } from '../../components/ui/FAQCard'
 import { gameLibraryFAQ } from '../../data/faqData'
 import { useRandomGamePicker } from '../../hooks/useRandomGamePicker'
 import { usePlayerProfileContext } from '../../hooks/usePlayerProfileContext'
+import { useAuth } from '../../hooks/useAuth'
 import { useGameRatings } from '../../hooks/useGameRatings'
 import { fetchFavorites, addFavorite, removeFavorite } from '../../utils/favoritesApi'
 import { sortGames } from '../../utils/gameSorting'
@@ -116,6 +119,7 @@ async function loadAllGamesMinimal() {
 export function GameLibraryPage() {
   const navigate = useNavigate()
   const { profile } = usePlayerProfileContext()
+  const { session } = useAuth()
   const [games, setGames] = useState<GameRecord[]>([])
   const [allGames, setAllGames] = useState<GameRecord[]>([])
   const [totalCount, setTotalCount] = useState(0)
@@ -134,6 +138,11 @@ export function GameLibraryPage() {
   const [favouritesLoaded, setFavouritesLoaded] = useState(false)
   const [favouritesLoading, setFavouritesLoading] = useState(false)
   const [favouritesError, setFavouritesError] = useState<string | null>(null)
+
+  // Edit game state (mirrors Settings page flow)
+  const [editGameDialogOpen, setEditGameDialogOpen] = useState(false)
+  const [gameToEdit, setGameToEdit] = useState<GameRecord | null>(null)
+  const [editGameLoading, setEditGameLoading] = useState(false)
 
   // Read feelingLucky flag passed via location state from the Home page
   const locationState = useRouterState({ select: (s) => s.location.state }) as { feelingLucky?: boolean }
@@ -394,6 +403,42 @@ export function GameLibraryPage() {
     loadFavourites()
   }
 
+  // Edit game handlers — mirrors Settings page flow
+  function handleEditGameClick(game: GameRecord) {
+    setSelectedGame(null) // close the details dialog first
+    setGameToEdit(game)
+    setEditGameDialogOpen(true)
+  }
+
+  async function handleEditGameConfirm() {
+    if (!gameToEdit || !session?.user?.id) return
+
+    setEditGameLoading(true)
+
+    const result = await editGame(Number(gameToEdit.id), gameToEdit.game_name, session.user.id)
+
+    setEditGameLoading(false)
+    setEditGameDialogOpen(false)
+
+    if (result.success) {
+      // Remove the game from the local list immediately
+      setGames((prev) => prev.filter((g) => g.id !== gameToEdit.id))
+      setAllGames((prev) => prev.filter((g) => g.id !== gameToEdit.id))
+      setGameToEdit(null)
+      navigate({ to: '/home/create/builder/$draftId', params: { draftId: result.draftId } })
+    } else {
+      setGameToEdit(null)
+      toast.error(result.error ?? 'Failed to open game for editing')
+    }
+  }
+
+  function handleEditGameCancel() {
+    if (!editGameLoading) {
+      setEditGameDialogOpen(false)
+      setGameToEdit(null)
+    }
+  }
+
   // Feeling Lucky button visibility
   const showFeelingLuckyLoading = status === 'loading'
 
@@ -635,6 +680,16 @@ export function GameLibraryPage() {
         isFavorited={selectedGame ? favouriteIds.has(selectedGame.id) : false}
         onToggleFavorite={selectedGame ? () => handleToggleFavorite(selectedGame.id) : undefined}
         showFavorite={profile != null}
+        showEdit={profile != null && selectedGame?.created_by === profile.playerId}
+        onEdit={handleEditGameClick}
+      />
+
+      <EditGameDialog
+        isOpen={editGameDialogOpen}
+        gameName={gameToEdit?.game_name ?? ''}
+        isLoading={editGameLoading}
+        onConfirm={handleEditGameConfirm}
+        onCancel={handleEditGameCancel}
       />
 
       <FAQCard items={gameLibraryFAQ} />
