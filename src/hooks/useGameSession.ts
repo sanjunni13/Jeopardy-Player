@@ -168,28 +168,12 @@ export function useGameSession(sessionId: string | undefined): UseGameSessionRes
           };
 
         case 'fj_wager_received':
-          // Reconcile from DB to get latest wager state
-          if (sessionId) {
-            fetchSession(sessionId).then(latest => {
-              if (mountedRef.current && latest) {
-                setSession(latest);
-              }
-            }).catch(() => {});
-          }
           return prev;
 
         case 'fj_all_wagers_in':
           return prev;
 
         case 'fj_submission_received':
-          // Reconcile from DB to get latest submission state
-          if (sessionId) {
-            fetchSession(sessionId).then(latest => {
-              if (mountedRef.current && latest) {
-                setSession(latest);
-              }
-            }).catch(() => {});
-          }
           return prev;
 
         case 'fj_reveal':
@@ -223,6 +207,18 @@ export function useGameSession(sessionId: string | undefined): UseGameSessionRes
 
         case 'session_ended':
           return { ...prev, phase: 'ended', updated_at: new Date().toISOString() };
+
+        case 'auction_start':
+        case 'auction_bid':
+        case 'auction_result':
+        case 'auction_complete':
+        case 'betting_start':
+        case 'betting_placed':
+        case 'betting_complete':
+        case 'gambling_balance_update':
+          // These messages are informational for player devices; no state change needed
+          // The player-side UI reacts to these via separate handlers in PlaySessionPage
+          return prev;
 
         default:
           return prev;
@@ -353,11 +349,19 @@ export function useGameSession(sessionId: string | undefined): UseGameSessionRes
     };
   }, [sessionId, setupChannel, reconcileState, handleMessage]);
 
-  // ─── Targeted reconciliation for FJ events ──────────────────────────────────
-  // Instead of polling every 3 seconds, only reconcile from DB on specific
-  // message types that require fresh state (wager/submission received).
-  // The message handler above already handles this for phase_change.
-  // Reconnection handler calls reconcileState() on successful reconnect.
+  // ─── Periodic reconciliation: poll DB every 3s while session is active ──────
+  useEffect(() => {
+    if (!sessionId || !session || session.phase === 'ended') return;
+    const interval = setInterval(() => {
+      fetchSession(sessionId).then(latest => {
+        if (mountedRef.current && latest) {
+          setSession(latest);
+        }
+      }).catch(() => {});
+    }, 3000);
+    return () => clearInterval(interval);
+  // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [sessionId, session?.phase]);
 
   // When no sessionId is provided, return disconnected state
   if (!sessionId) {
