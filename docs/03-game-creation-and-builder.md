@@ -115,6 +115,8 @@ The builder supports attaching media to individual clues:
 
 **URL handling**: Media uses signed URLs (7-day expiry) that are refreshed on access via `refreshMediaUrl()`.
 
+**Media + text**: After uploading media to a clue, the clue text field remains visible below the media preview in both `ClueRow` and `FinalJeopardySection`. The text is optional — if present, it is displayed beneath the media on the game board. `buildClueHtml()` in `builderConversion.ts` combines them: media HTML first, then `<p>text</p>` when text is non-empty. The result is stored with `html: true` on the clue.
+
 ## Editing a Published Game
 
 Users can re-edit any game they have published (via upload, builder, or AI generation) from:
@@ -136,7 +138,7 @@ Users can re-edit any game they have published (via upload, builder, or AI gener
 
 ### Media Handling in editGame
 
-When a game clue contains an image, audio, or YouTube embed, the published `NormalizedGame` stores the clue text as an HTML string (e.g. `<img src="…" />`) with `html: true`. The `editGame` function parses this HTML back into the builder's `MediaData` structure:
+When a game clue contains an image, audio, or YouTube embed, the published `NormalizedGame` stores the clue text as an HTML string (e.g. `<img src="…" /><p>caption text</p>`) with `html: true`. The `editGame` function parses this HTML back into the builder's `MediaData` structure:
 
 | HTML pattern | Restored as |
 |---|---|
@@ -144,7 +146,7 @@ When a game clue contains an image, audio, or YouTube embed, the published `Norm
 | `<audio controls src="url">…</audio>` | `{ type: 'audio', url, fileName }` |
 | `<iframe src="https://www.youtube.com/embed/VIDEO_ID" …>` | `{ type: 'youtube', url }` |
 
-The extracted caption text (from `<p>…</p>` wrappers) becomes the clue text field. This ensures that re-publishing the edited draft produces correct HTML clues rather than double-escaping or stripping the media.
+The extracted caption text (from `<p>…</p>` wrappers) becomes the clue text field. This ensures that re-publishing the edited draft produces correct HTML clues rather than double-escaping or stripping the media. If no caption text was present in the original clue, the clue text field is left empty.
 
 ### Data Deleted by editGame
 
@@ -211,12 +213,14 @@ Games support 1-6 rounds: `single`, `double`, `triple`, `quadruple`, `quintuple`
 ```typescript
 interface Clue {
   value: number        // Point value (always ≥ 1)
-  clue: string         // The question/prompt text
+  clue: string         // The question/prompt text, or combined media+text HTML when html: true
   solution: string     // The correct answer
   dailyDouble: boolean // Whether this is a Daily Double
-  html: boolean        // Whether clue text contains HTML
+  html: boolean        // Whether clue text contains HTML (always true when media is attached)
 }
 ```
+
+When a clue has media attached, `clue` holds the full HTML string produced by `buildClueHtml()`: the media element first (image, audio, or YouTube iframe), followed by an optional `<p>text</p>` block. `ClueScreen` renders this via `dangerouslySetInnerHTML` when `html` is `true`.
 
 ## Game Name Validation
 

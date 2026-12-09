@@ -69,7 +69,7 @@ export function FinalJeopardySection({
             Final Jeopardy Clue
           </label>
           {media && onMediaAttach && onMediaRemove ? (
-            <div className="w-full py-2">
+            <div className="w-full py-2 flex flex-col gap-2">
               <MediaAttachment
                 media={media}
                 onAttach={onMediaAttach}
@@ -78,6 +78,15 @@ export function FinalJeopardySection({
                 error={mediaError}
                 renderMode="preview"
                 size="large"
+              />
+              <textarea
+                id="final-jeopardy-clue"
+                value={finalRound.clue}
+                onChange={(e) => onFieldChange('clue', e.target.value)}
+                aria-invalid={!!errors.clue}
+                aria-describedby={errors.clue ? 'final-jeopardy-clue-error' : undefined}
+                placeholder="Clue text (optional)"
+                className="w-full px-3 py-2 rounded-lg border border-border bg-input/30 text-sm focus:outline-none focus:ring-2 focus:ring-ring min-h-24 resize-y"
               />
             </div>
           ) : onMediaAttach && onMediaRemove ? (

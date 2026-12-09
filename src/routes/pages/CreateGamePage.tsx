@@ -36,7 +36,7 @@ export function CreateGamePage() {
         >
           <span className="create-builder-btn-title">Build a Game</span>
           <span className="create-builder-btn-desc">
-            Use our interactive game builder to create a custom Jeopardy game step by step.
+            Use our interactive game builder to create a custom Jeopardy game step by step. Attach images, audio, or YouTube clips to any clue, with optional accompanying text.
           </span>
         </button>
 
@@ -59,10 +59,14 @@ export function CreateGamePage() {
             <li>
               Each clue object contains: <code>value</code> (number), <code>clue</code> (string),{' '}
               <code>solution</code> (string), <code>dailyDouble</code> (boolean), and <code>html</code> (boolean).
+              To include media in a clue, set <code>html</code> to <code>true</code> and write the <code>clue</code> field
+              as an HTML string — for example:{' '}
+              <code>{'<img src="https://..." /> <p>What country is this?</p>'}</code>.
+              The text after the media tag is optional.
             </li>
             <li>
               A <code>final</code> object with <code>category</code>, <code>clue</code>, and <code>solution</code> strings
-              for the Final Jeopardy round.
+              for the Final Jeopardy round. The same <code>html</code> flag and media embedding applies here too.
             </li>
           </ul>
         </div>
@@ -79,6 +83,11 @@ export function CreateGamePage() {
         >
           Download Sample Template
         </button>
+
+        <p className="create-faq-notice">
+          For any additional questions, check the FAQ at the bottom of the page!
+        </p>
+        
       </BackgroundGradient>
 
       <UnfinishedGamesLibrary />

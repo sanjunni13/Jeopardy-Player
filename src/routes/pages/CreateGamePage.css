@@ -122,11 +122,16 @@
 
 /* ─── Download button ──────────────────────────────────────────────────────── */
 
-.create-download-desc {
+.create-download-desc, .create-faq-notice {
   color: rgb(203 213 225); /* slate-300 */
   font-size: 0.9375rem;
   line-height: 1.7;
   margin-bottom: 2rem;
+}
+
+.create-faq-notice {
+  margin-top: 2rem;
+  margin-bottom: 0;
 }
 
 .create-download-btn {

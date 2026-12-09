@@ -9,7 +9,7 @@ export interface UseDraftPersistenceReturn {
   isSaving: boolean
   lastSavedAt: Date | null
   autoSaveStatus: 'idle' | 'pending' | 'saving' | 'failed'
-  save: () => Promise<{ success: boolean; error?: string }>
+  save: () => Promise<{ success: boolean; draftId?: string; error?: string }>
   loadDraft: (id: string) => Promise<{ success: boolean; error?: string }>
 }
 
@@ -46,7 +46,7 @@ export function useDraftPersistence(
 
   // ─── Internal save logic ─────────────────────────────────────────────────
 
-  const performSave = useCallback(async (): Promise<{ success: boolean; error?: string }> => {
+  const performSave = useCallback(async (): Promise<{ success: boolean; draftId?: string; error?: string }> => {
     let draft: BuilderDraft
     try {
       draft = toBuildDraft()
@@ -64,7 +64,7 @@ export function useDraftPersistence(
         setDraftId(result.id)
         setLastSavedAt(new Date())
         resetDirty()
-        return { success: true }
+        return { success: true, draftId: result.id }
       } else {
         return { success: false, error: result.error }
       }
@@ -74,7 +74,7 @@ export function useDraftPersistence(
       if (result.success) {
         setLastSavedAt(new Date())
         resetDirty()
-        return { success: true }
+        return { success: true, draftId: currentDraftId }
       } else {
         return { success: false, error: result.error }
       }
@@ -92,7 +92,7 @@ export function useDraftPersistence(
 
   // ─── Manual save ─────────────────────────────────────────────────────────
 
-  const save = useCallback(async (): Promise<{ success: boolean; error?: string }> => {
+  const save = useCallback(async (): Promise<{ success: boolean; draftId?: string; error?: string }> => {
     // Cancel any pending auto-save timer (Req 4.5)
     cancelAutoSaveTimer()
 

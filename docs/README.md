@@ -35,6 +35,9 @@ This directory contains detailed documentation for every major system within the
 
 ## Recent Changes (since initial documentation)
 
+### Media Clues: Optional Accompanying Text
+Clues with media attachments (image, audio, YouTube) now support optional accompanying text in both the builder and via JSON. In the builder, attaching media to a clue reveals an editable "Clue text (optional)" textarea below the media preview in `ClueRow` and `FinalJeopardySection`. On the game board, `ClueScreen` renders the combined HTML so both the media and the text are visible. `buildClueHtml()` in `builderConversion.ts` handles the combination: media element first, then `<p>text</p>` when text is non-empty. For JSON-authored games, set `html: true` on a clue and write the `clue` field as an HTML string containing the media element and any text.
+
 ### Structured Logging System
 A comprehensive JSON-based structured logging utility (`src/utils/logger.ts`) has been integrated across all API modules. Provides categorized, leveled log output (info/warn/error) with timed operation support. Enables observability through Supabase Log Explorer (edge functions) and browser DevTools (client-side).
 

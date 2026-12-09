@@ -100,6 +100,21 @@ export const createGameFAQ: FAQCategory[] = [
         answer:
           'Round keys use word descriptors: "single" for Round 1, "double" for Round 2, "triple" for Round 3, and so on. The game also requires a "final" object at the top level for Final Jeopardy.',
       },
+      {
+        question: 'How do I add an image to a clue in the JSON file?',
+        answer:
+          'Set "html" to true on the clue and write the "clue" field as an HTML string containing an <img> tag. For example: "<img src=\\"https://example.com/photo.jpg\\" style=\\"max-width:100%;max-height:50vh;object-fit:contain;\\" /><p>What country is shown here?</p>". The <p> tag with accompanying text is optional — leave it out if you want just the image with no caption.',
+      },
+      {
+        question: 'How do I add an audio file to a clue in the JSON file?',
+        answer:
+          'Set "html" to true on the clue and write the "clue" field as an HTML string containing an <audio> tag. For example: "<audio controls src=\\"https://example.com/clip.mp3\\"></audio><p>Name the artist who recorded this song.</p>". The <p> tag with accompanying text is optional. The audio file must be publicly accessible at the URL you provide.',
+      },
+      {
+        question: 'How do I embed a YouTube video in a clue in the JSON file?',
+        answer:
+          'Set "html" to true on the clue and write the "clue" field as an HTML string containing a YouTube <iframe> embed. Use the embed URL format: "https://www.youtube.com/embed/VIDEO_ID". For example: "<iframe src=\\"https://www.youtube.com/embed/dQw4w9WgXcQ\\" style=\\"width:80vw;max-width:900px;height:50vh;\\" frameborder=\\"0\\" allowfullscreen></iframe><p>Name the artist in this video.</p>". The <p> tag with accompanying text is optional.',
+      },
     ],
   },
 ]

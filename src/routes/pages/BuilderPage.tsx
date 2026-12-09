@@ -125,10 +125,9 @@ export function BuilderPage() {
       return
     }
 
-    // File upload path
-    const activeDraftId = currentDraftId ?? draftId
-    if (!activeDraftId) {
-      // Need to save draft first to get a draftId
+    // File upload path — ensure we have a draft ID, creating the draft now if needed
+    let uploadDraftId = currentDraftId ?? draftId
+    if (!uploadDraftId) {
       const saveResult = await save()
       if (!saveResult.success) {
         setMediaUploadStates(prev => ({
@@ -137,15 +136,14 @@ export function BuilderPage() {
         }))
         return
       }
-    }
-
-    const uploadDraftId = currentDraftId ?? draftId
-    if (!uploadDraftId) {
-      setMediaUploadStates(prev => ({
-        ...prev,
-        [key]: { isUploading: false, error: 'Could not determine draft ID.' },
-      }))
-      return
+      uploadDraftId = saveResult.draftId ?? null
+      if (!uploadDraftId) {
+        setMediaUploadStates(prev => ({
+          ...prev,
+          [key]: { isUploading: false, error: 'Could not determine draft ID.' },
+        }))
+        return
+      }
     }
 
     // If existing media is an uploaded file, delete it first

@@ -112,7 +112,7 @@ export function ClueRow({
             Clue {clueNumber} clue text - {roundName} Round, {categoryLabel}
           </label>
           {clue.media ? (
-            <div className="w-full min-h-11 py-2 flex items-center">
+            <div className="w-full py-2 flex flex-col gap-2">
               <MediaAttachment
                 media={clue.media}
                 onAttach={onMediaAttach}
@@ -120,6 +120,18 @@ export function ClueRow({
                 isUploading={isMediaUploading}
                 error={mediaError}
                 renderMode="preview"
+              />
+              <textarea
+                ref={textareaRef}
+                id={clueId}
+                placeholder="Clue text (optional)"
+                value={clue.clue}
+                onChange={(e) => { onFieldChange('clue', e.target.value); autoResize(e) }}
+                onInput={autoResize}
+                rows={1}
+                aria-invalid={errors.clue ? true : undefined}
+                aria-describedby={errors.clue ? clueErrorId : undefined}
+                className={`${inputClasses} ${errors.clue ? 'border-red-500' : ''}`}
               />
             </div>
           ) : (
