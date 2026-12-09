@@ -1,4 +1,4 @@
-import { useEffect, useState } from 'react'
+import { useEffect, useRef, useState } from 'react'
 import type { FinalRound, Player } from '../../types/game'
 import type { FinalJeopardyWager, FinalJeopardySubmission } from '../../types/session'
 import { Component as EtherealShadows } from '../ui/framer-motion-animations/etherealShadows'
@@ -51,6 +51,34 @@ export function FinalJeopardy({ finalRound, players, onComplete, onClueRevealed,
   // Co-op wager constraints (Requirement 4.11): $1 through max(teamPool, $1,000),
   // with no Lowest_Positive_Balance influence.
   const { min: coopMinWager, max: coopMaxWager } = computeCoopWagerRange(teamPool)
+
+  // ─── Thinking music ───────────────────────────────────────────────────────────
+  const thinkingMusicRef = useRef<HTMLAudioElement | null>(null)
+
+  useEffect(() => {
+    if (phase === 'clue' && !answerRevealed) {
+      const audio = new Audio('/sounds/final-jeopardy-thinking-music.mp3')
+      audio.loop = true
+      audio.play().catch(() => {
+        // Autoplay may be blocked if the browser requires a prior user gesture;
+        // this is non-fatal — the game continues without music.
+      })
+      thinkingMusicRef.current = audio
+      return () => {
+        audio.pause()
+        audio.currentTime = 0
+        thinkingMusicRef.current = null
+      }
+    }
+  }, [phase, answerRevealed])
+
+  useEffect(() => {
+    if (answerRevealed && thinkingMusicRef.current) {
+      thinkingMusicRef.current.pause()
+      thinkingMusicRef.current.currentTime = 0
+      thinkingMusicRef.current = null
+    }
+  }, [answerRevealed])
 
   function revealAnswer() {
     if (!answerRevealed && allAnswersSubmitted) {
